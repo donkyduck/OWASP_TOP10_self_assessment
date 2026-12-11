@@ -1,4 +1,4 @@
-# SkillMap OWASP Top 10 self-check
+# OWASP Top 10 self-check
 
 One command each developer runs on their own service before opening a merge request. It runs free
 scanners, sorts every finding under the **OWASP Top 10:2025** category it belongs to (with the 2021
