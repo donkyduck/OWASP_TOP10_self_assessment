@@ -1,0 +1,252 @@
+# SkillMap custom rules: PDPA data handling, logging (A09:2025) and exceptional conditions (A10:2025)
+rules:
+- id: skillmap-pii-in-logs-python
+  languages: [python]
+  severity: WARNING
+  message: >-
+    '$FIELD' (personal or secret data) is written to logs. Logs leave the PDPA-controlled stores (CloudWatch,
+    SIEM) and are kept for months. Log the learner's internal id or a masked value instead.
+  metadata:
+    owasp: ["A09:2025 - Security Logging and Alerting Failures", "A09:2021 - Security Logging and Monitoring Failures"]
+    cwe: ["CWE-532: Insertion of Sensitive Information into Log File"]
+    pdpa: "Section 37 security measures / data minimisation"
+    category: security
+  patterns:
+    - pattern-either:
+      - pattern: '$LOG.$LVL(..., <... $OBJ.$FIELD ...>, ...)'
+      - pattern: '$LOG.$LVL(..., <... $OBJ[$FIELDSTR] ...>, ...)'
+      - pattern: 'print(..., <... $OBJ.$FIELD ...>, ...)'
+    - metavariable-regex:
+        metavariable: $LOG
+        regex: '^(log|logger|logging|LOG|LOGGER|_log|_logger|structlog)$'
+    - metavariable-regex:
+        metavariable: $FIELD
+        regex: '(?i)^(citizen_?id|national_?id|id_?card(_no)?|thai_?id|pid|passport(_no)?|phone(_number)?|mobile|email|dob|date_?of_?birth|birth_?date|address|password|passwd|otp|access_token|id_token|refresh_token|token|secret|salary|religion|health\w*|disability\w*)$'
+
+- id: skillmap-pii-in-logs-js
+  languages: [javascript, typescript]
+  severity: WARNING
+  message: >-
+    '$FIELD' (personal or secret data) is written to logs. Log the internal learner id or a masked value.
+  metadata:
+    owasp: ["A09:2025 - Security Logging and Alerting Failures", "A09:2021 - Security Logging and Monitoring Failures"]
+    cwe: ["CWE-532: Insertion of Sensitive Information into Log File"]
+    category: security
+  patterns:
+    - pattern: '$LOG.$LVL(..., <... $OBJ.$FIELD ...>, ...)'
+    - metavariable-regex:
+        metavariable: $LOG
+        regex: '^(console|log|logger|this\.logger|LOG|pino|winston)$'
+    - metavariable-regex:
+        metavariable: $FIELD
+        regex: '(?i)^(citizenId|nationalId|idCard(No)?|thaiId|pid|passport(No)?|phone(Number)?|mobile|email|dob|dateOfBirth|birthDate|address|password|otp|accessToken|idToken|refreshToken|token|secret|authorization|salary|religion|health\w*|disability\w*)$'
+
+- id: skillmap-whole-request-logged
+  languages: [javascript, typescript]
+  severity: WARNING
+  message: >-
+    The whole request body/headers is logged. Headers carry the Cognito token and bodies carry learner PII.
+    Log selected, non-sensitive fields only.
+  metadata:
+    owasp: ["A09:2025 - Security Logging and Alerting Failures", "A09:2021 - Security Logging and Monitoring Failures"]
+    cwe: ["CWE-532: Insertion of Sensitive Information into Log File"]
+    category: security
+  patterns:
+    - pattern-either:
+      - pattern: '$LOG.$LVL(..., $REQ.body, ...)'
+      - pattern: '$LOG.$LVL(..., $REQ.headers, ...)'
+      - pattern: '$LOG.$LVL(..., JSON.stringify($REQ.body), ...)'
+      - pattern: '$LOG.$LVL(..., JSON.stringify($REQ.headers), ...)'
+    - metavariable-regex:
+        metavariable: $LOG
+        regex: '^(console|log|logger|this\.logger|LOG|pino|winston)$'
+
+- id: skillmap-error-details-to-client-js
+  languages: [javascript, typescript]
+  severity: WARNING
+  message: >-
+    The raw error (stack/message) is sent to the client. It leaks table names, file paths and library
+    versions. Log it server-side with a correlation id and return a generic message.
+  metadata:
+    owasp: ["A10:2025 - Mishandling of Exceptional Conditions", "A04:2021 - Insecure Design"]
+    cwe: ["CWE-209: Generation of Error Message Containing Sensitive Information"]
+    category: security
+  patterns:
+    - pattern-inside: |
+        try { ... } catch ($E) { ... }
+    - pattern-either:
+      - pattern: '$RES.$SEND($E)'
+      - pattern: '$RES.$SEND($E.stack)'
+      - pattern: '$RES.$SEND($E.message)'
+      - pattern: '$RES.$SEND({..., $K: $E.stack, ...})'
+      - pattern: '$RES.$SEND({..., $K: $E, ...})'
+      - pattern: '$RES.status($C).$SEND($E)'
+      - pattern: '$RES.status($C).$SEND($E.stack)'
+      - pattern: '$RES.status($C).$SEND($E.message)'
+      - pattern: '$RES.status($C).$SEND({..., $K: $E.stack, ...})'
+      - pattern: '$RES.status($C).$SEND({..., $K: $E, ...})'
+    - metavariable-regex:
+        metavariable: $SEND
+        regex: '^(send|json|end)$'
+
+- id: skillmap-error-details-to-client-python
+  languages: [python]
+  severity: WARNING
+  message: >-
+    The raw exception text is returned to the client. Log it with a correlation id and return a generic error.
+  metadata:
+    owasp: ["A10:2025 - Mishandling of Exceptional Conditions", "A04:2021 - Insecure Design"]
+    cwe: ["CWE-209: Generation of Error Message Containing Sensitive Information"]
+    category: security
+  patterns:
+    - pattern-inside: |
+        try:
+          ...
+        except $EX as $E:
+          ...
+    - pattern-either:
+      - pattern: 'return {..., $K: str($E), ...}'
+      - pattern: 'return str($E)'
+      - pattern: 'return jsonify(..., <... str($E) ...>, ...)'
+      - pattern: 'raise HTTPException(..., detail=str($E), ...)'
+      - pattern: 'return traceback.format_exc()'
+      - pattern: 'return {..., $K: traceback.format_exc(), ...}'
+
+- id: skillmap-swallowed-exception-python
+  languages: [python]
+  severity: INFO
+  message: >-
+    Exception swallowed silently. Failures (including security failures such as a denied consent check)
+    disappear from logs and alerts. Log it, and fail closed.
+  metadata:
+    owasp: ["A10:2025 - Mishandling of Exceptional Conditions", "A09:2021 - Security Logging and Monitoring Failures"]
+    cwe: ["CWE-390: Detection of Error Condition Without Action"]
+    category: security
+  pattern-either:
+    - pattern: |
+        try:
+          ...
+        except:
+          pass
+    - pattern: |
+        try:
+          ...
+        except $E:
+          pass
+    - pattern: |
+        try:
+          ...
+        except $E as $V:
+          pass
+
+- id: skillmap-swallowed-exception-js
+  languages: [javascript, typescript]
+  severity: INFO
+  message: >-
+    Empty catch block. The error is lost from logs and alerts. Log it and fail closed.
+  metadata:
+    owasp: ["A10:2025 - Mishandling of Exceptional Conditions", "A09:2021 - Security Logging and Monitoring Failures"]
+    cwe: ["CWE-390: Detection of Error Condition Without Action"]
+    category: security
+  pattern-either:
+    - pattern: 'try { ... } catch ($E) {}'
+    - pattern: 'try { ... } catch {}'
+    - pattern: '$P.catch(() => {})'
+
+- id: skillmap-fail-open-security-check-python
+  languages: [python]
+  severity: ERROR
+  message: >-
+    '$F' looks like a security check (auth, permission, consent) and returns True/allows access when an
+    exception happens. If P1 or P7 is down, everyone gets in. Fail closed: deny on error.
+  metadata:
+    owasp: ["A10:2025 - Mishandling of Exceptional Conditions", "A01:2021 - Broken Access Control"]
+    cwe: ["CWE-636: Not Failing Securely ('Failing Open')"]
+    category: security
+  patterns:
+    - pattern-either:
+      - pattern: |
+          def $F(...):
+            ...
+            try:
+              ...
+            except $E:
+              ...
+              return True
+      - pattern: |
+          def $F(...):
+            ...
+            try:
+              ...
+            except $E as $V:
+              ...
+              return True
+      - pattern: |
+          def $F(...):
+            ...
+            try:
+              ...
+            except:
+              ...
+              return True
+    - metavariable-regex:
+        metavariable: $F
+        regex: '(?i).*(auth|permi|allow|access|consent|verify|valid|owner|can_|is_admin|policy).*'
+    - focus-metavariable: $F
+
+- id: skillmap-fail-open-security-check-js
+  languages: [javascript, typescript]
+  severity: ERROR
+  message: >-
+    '$F' looks like a security check and returns true or calls next() when an exception happens.
+    Fail closed: deny on error.
+  metadata:
+    owasp: ["A10:2025 - Mishandling of Exceptional Conditions", "A01:2021 - Broken Access Control"]
+    cwe: ["CWE-636: Not Failing Securely ('Failing Open')"]
+    category: security
+  patterns:
+    - pattern-either:
+      - pattern: |
+          function $F(...) { ... try { ... } catch ($E) { ... return true; } }
+      - pattern: |
+          async function $F(...) { ... try { ... } catch ($E) { ... return true; } }
+      - pattern: |
+          function $F($REQ, $RES, $NEXT) { ... try { ... } catch ($E) { ... $NEXT(); } }
+      - pattern: |
+          async function $F($REQ, $RES, $NEXT) { ... try { ... } catch ($E) { ... $NEXT(); } }
+    - metavariable-regex:
+        metavariable: $F
+        regex: '(?i).*(auth|permi|allow|access|consent|verify|valid|owner|can[A-Z]|isAdmin|policy|guard).*'
+    - focus-metavariable: $F
+
+- id: skillmap-consent-check-bypass-flag
+  languages: [javascript, typescript, java]
+  severity: WARNING
+  message: >-
+    A flag that skips the P7 consent/PDPA check or authorization ('$FLAG'). Make sure it cannot be true
+    in production and is not driven by a request parameter.
+  metadata:
+    owasp: ["A01:2025 - Broken Access Control", "A01:2021 - Broken Access Control"]
+    cwe: ["CWE-284: Improper Access Control"]
+    category: security
+  patterns:
+    - pattern: '$FLAG = true'
+    - metavariable-regex:
+        metavariable: $FLAG
+        regex: '(?i).*(skip|bypass|disable|ignore)_?(consent|pdpa|auth\w*|permission|acl|policy).*'
+
+- id: skillmap-consent-check-bypass-flag-python
+  languages: [python]
+  severity: WARNING
+  message: >-
+    A flag that skips the P7 consent/PDPA check or authorization ('$FLAG'). Make sure it cannot be true
+    in production and is not driven by a request parameter.
+  metadata:
+    owasp: ["A01:2025 - Broken Access Control", "A01:2021 - Broken Access Control"]
+    cwe: ["CWE-284: Improper Access Control"]
+    category: security
+  patterns:
+    - pattern: '$FLAG = True'
+    - metavariable-regex:
+        metavariable: $FLAG
+        regex: '(?i).*(skip|bypass|disable|ignore)_?(consent|pdpa|auth\w*|permission|acl|policy).*'

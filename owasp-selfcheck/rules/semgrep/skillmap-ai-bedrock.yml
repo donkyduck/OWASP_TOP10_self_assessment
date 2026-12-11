@@ -1,0 +1,232 @@
+# SkillMap custom rules: P6 AI Advisory on Amazon Bedrock
+# Maps to OWASP Top 10 for LLM Applications 2025 and to the web Top 10 category the damage lands in.
+rules:
+- id: skillmap-bedrock-converse-without-guardrail-python
+  languages: [python]
+  severity: WARNING
+  message: >-
+    Bedrock $CALL() without guardrailConfig. The P6 advisor needs a Bedrock Guardrail (prompt-attack
+    filter, PII masking for Thai ID / phone / email, denied topics) on every call.
+  metadata:
+    owasp: ["A06:2025 - Insecure Design", "A04:2021 - Insecure Design"]
+    owasp-llm: "LLM01:2025 - Prompt Injection"
+    cwe: ["CWE-1427: Improper Neutralization of Input Used for LLM Prompting"]
+    skillmap-domains: [P6]
+    category: security
+  patterns:
+    - pattern-either:
+      - pattern: '$C.$CALL(...)'
+    - metavariable-regex:
+        metavariable: $CALL
+        regex: '^(converse|converse_stream)$'
+    - pattern-not: '$C.$CALL(..., guardrailConfig=$G, ...)'
+    - pattern-not: '$C.$CALL(..., **$KW)'
+
+- id: skillmap-bedrock-invoke-without-guardrail-python
+  languages: [python]
+  severity: WARNING
+  message: >-
+    Bedrock $CALL() without guardrailIdentifier/guardrailVersion. Attach the P6 Bedrock Guardrail.
+  metadata:
+    owasp: ["A06:2025 - Insecure Design", "A04:2021 - Insecure Design"]
+    owasp-llm: "LLM01:2025 - Prompt Injection"
+    cwe: ["CWE-1427: Improper Neutralization of Input Used for LLM Prompting"]
+    category: security
+  patterns:
+    - pattern: '$C.$CALL(...)'
+    - metavariable-regex:
+        metavariable: $CALL
+        regex: '^(invoke_model|invoke_model_with_response_stream)$'
+    - pattern-not: '$C.$CALL(..., guardrailIdentifier=$G, ...)'
+    - pattern-not: '$C.$CALL(..., **$KW)'
+
+- id: skillmap-bedrock-command-without-guardrail-js
+  languages: [javascript, typescript]
+  severity: WARNING
+  message: >-
+    $CMD is sent without a guardrail. Add guardrailConfig (Converse) or guardrailIdentifier +
+    guardrailVersion (InvokeModel) for the P6 Bedrock Guardrail.
+  metadata:
+    owasp: ["A06:2025 - Insecure Design", "A04:2021 - Insecure Design"]
+    owasp-llm: "LLM01:2025 - Prompt Injection"
+    cwe: ["CWE-1427: Improper Neutralization of Input Used for LLM Prompting"]
+    category: security
+  patterns:
+    - pattern: 'new $CMD({...})'
+    - metavariable-regex:
+        metavariable: $CMD
+        regex: '^(ConverseCommand|ConverseStreamCommand|InvokeModelCommand|InvokeModelWithResponseStreamCommand)$'
+    - pattern-not: 'new $CMD({..., guardrailConfig: $G, ...})'
+    - pattern-not: 'new $CMD({..., guardrailIdentifier: $G, ...})'
+    - pattern-not: 'new $CMD({..., ...$SPREAD, ...})'
+
+- id: skillmap-llm-user-input-in-system-prompt-python
+  languages: [python]
+  severity: ERROR
+  message: >-
+    User-controlled text is built into the system prompt. A learner can rewrite the advisor's
+    instructions (prompt injection). Keep the system prompt static; put learner text only in a 'user'
+    message, wrapped and labelled as untrusted data.
+  metadata:
+    owasp: ["A05:2025 - Injection", "A03:2021 - Injection"]
+    owasp-llm: "LLM01:2025 - Prompt Injection"
+    cwe: ["CWE-1427: Improper Neutralization of Input Used for LLM Prompting"]
+    category: security
+  mode: taint
+  pattern-sources:
+    - pattern-either:
+      - pattern: request.json
+      - pattern: request.get_json(...)
+      - pattern: request.form
+      - pattern: request.args
+      - pattern: '$BODY.message'
+      - pattern: '$BODY.question'
+      - pattern: '$BODY.prompt'
+  pattern-sinks:
+    - patterns:
+      - pattern-inside: '$C.$CALL(..., system=$SYS, ...)'
+      - pattern: '$SYS'
+      - metavariable-regex:
+          metavariable: $CALL
+          regex: '^(converse|converse_stream)$'
+    - patterns:
+      - pattern-inside: '{..., "role": "system", ..., "content": $X, ...}'
+      - pattern: '$X'
+    - patterns:
+      - pattern-inside: 'SystemMessage(content=$X, ...)'
+      - pattern: '$X'
+
+- id: skillmap-llm-user-input-in-system-prompt-js
+  languages: [javascript, typescript]
+  severity: ERROR
+  message: >-
+    User-controlled text is built into the system prompt (prompt injection). Keep the system prompt
+    static and pass learner text only as a 'user' message, labelled as untrusted.
+  metadata:
+    owasp: ["A05:2025 - Injection", "A03:2021 - Injection"]
+    owasp-llm: "LLM01:2025 - Prompt Injection"
+    cwe: ["CWE-1427: Improper Neutralization of Input Used for LLM Prompting"]
+    category: security
+  mode: taint
+  pattern-sources:
+    - pattern-either:
+      - pattern: '$REQ.body'
+      - pattern: '$REQ.query'
+      - pattern: '$REQ.params'
+  pattern-sinks:
+    - patterns:
+      - pattern-inside: '{..., system: $SYS, ...}'
+      - pattern: '$SYS'
+    - patterns:
+      - pattern-inside: "{..., role: 'system', ..., content: $X, ...}"
+      - pattern: '$X'
+
+- id: skillmap-llm-output-to-dangerous-sink-python
+  languages: [python]
+  severity: ERROR
+  message: >-
+    Model output reaches eval/exec, SQL, a shell, raw HTML or an outbound request. Treat LLM output as untrusted input (it can carry injected instructions
+    from documents or the learner). Validate against a schema and never execute it or build SQL from it.
+  metadata:
+    owasp: ["A05:2025 - Injection", "A03:2021 - Injection"]
+    owasp-llm: "LLM05:2025 - Improper Output Handling"
+    cwe: ["CWE-94: Improper Control of Generation of Code ('Code Injection')"]
+    category: security
+  mode: taint
+  pattern-sources:
+    - patterns:
+      - pattern: '$C.$CALL(...)'
+      - metavariable-regex:
+          metavariable: $CALL
+          regex: '^(converse|converse_stream|invoke_model|invoke_model_with_response_stream|invoke|ainvoke|predict)$'
+  pattern-sinks:
+    - pattern-either:
+      - pattern: 'eval(...)'
+      - pattern: 'exec(...)'
+      - pattern: '$CUR.execute(...)'
+      - pattern: 'os.system(...)'
+      - pattern: 'subprocess.$F(...)'
+      - pattern: 'text(...)'
+      - pattern: 'Markup(...)'
+      - pattern: 'requests.$M(...)'
+
+- id: skillmap-llm-output-to-dangerous-sink-js
+  languages: [javascript, typescript]
+  severity: ERROR
+  message: >-
+    Model output reaches an HTML/code/SQL sink. Render advisor answers as text (or sanitise Markdown with
+    DOMPurify), never with innerHTML/eval, and never build queries from model output.
+  metadata:
+    owasp: ["A05:2025 - Injection", "A03:2021 - Injection"]
+    owasp-llm: "LLM05:2025 - Improper Output Handling"
+    cwe: ["CWE-79: Improper Neutralization of Input During Web Page Generation ('Cross-site Scripting')"]
+    category: security
+  mode: taint
+  pattern-sources:
+    - pattern-either:
+      - pattern: '$CLIENT.send(new ConverseCommand(...))'
+      - pattern: '$CLIENT.send(new InvokeModelCommand(...))'
+      - pattern: 'await $CLIENT.send(new ConverseCommand(...))'
+      - pattern: 'await $CLIENT.send(new InvokeModelCommand(...))'
+      - pattern: '$X.advisorReply'
+      - pattern: '$X.aiAnswer'
+  pattern-sinks:
+    - pattern-either:
+      - pattern: '$EL.innerHTML = $X'
+      - pattern: '$EL.outerHTML = $X'
+      - pattern: 'eval($X)'
+      - pattern: 'new Function(...)'
+      - pattern: '$DB.query($X, ...)'
+      - pattern: 'document.write($X)'
+      - pattern: '$EL.insertAdjacentHTML($P, $X)'
+
+- id: skillmap-react-dangerously-set-html
+  languages: [javascript, typescript]
+  severity: WARNING
+  message: >-
+    dangerouslySetInnerHTML renders raw HTML. If this shows advisor answers, portfolio text or any learner
+    input, sanitise with DOMPurify first or render as text.
+  metadata:
+    owasp: ["A05:2025 - Injection", "A03:2021 - Injection"]
+    owasp-llm: "LLM05:2025 - Improper Output Handling"
+    cwe: ["CWE-79: Improper Neutralization of Input During Web Page Generation ('Cross-site Scripting')"]
+    category: security
+  patterns:
+    - pattern: '<$EL dangerouslySetInnerHTML={{__html: $X}} />'
+    - pattern-not: '<$EL dangerouslySetInnerHTML={{__html: DOMPurify.sanitize(...)}} />'
+    - pattern-not: '<$EL dangerouslySetInnerHTML={{__html: sanitize(...)}} />'
+
+- id: skillmap-bedrock-no-max-tokens-python
+  languages: [python]
+  severity: INFO
+  message: >-
+    Bedrock converse() without inferenceConfig/maxTokens. Set a max token limit and a per-learner rate
+    limit so one user cannot run up cost or exhaust quota.
+  metadata:
+    owasp: ["A06:2025 - Insecure Design", "A04:2021 - Insecure Design"]
+    owasp-llm: "LLM10:2025 - Unbounded Consumption"
+    owasp-api: "API4:2023 - Unrestricted Resource Consumption"
+    cwe: ["CWE-770: Allocation of Resources Without Limits or Throttling"]
+    category: security
+  patterns:
+    - pattern: '$C.converse(...)'
+    - pattern-not: '$C.converse(..., inferenceConfig=$I, ...)'
+    - pattern-not: '$C.converse(..., **$KW)'
+
+- id: skillmap-llm-agent-broad-tools
+  languages: [python]
+  severity: WARNING
+  message: >-
+    The advisor model is given a tool that can run shell/SQL/HTTP actions. Give P6 read-only, narrowly
+    scoped tools that call domain APIs with the learner's own token, and require confirmation for writes.
+  metadata:
+    owasp: ["A01:2025 - Broken Access Control", "A01:2021 - Broken Access Control"]
+    owasp-llm: "LLM06:2025 - Excessive Agency"
+    cwe: ["CWE-250: Execution with Unnecessary Privileges"]
+    category: security
+  pattern-either:
+    - pattern: 'ShellTool(...)'
+    - pattern: 'PythonREPLTool(...)'
+    - pattern: 'SQLDatabaseToolkit(...)'
+    - pattern: 'RequestsToolkit(...)'
+    - pattern: 'create_sql_agent(...)'

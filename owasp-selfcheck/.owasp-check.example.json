@@ -1,0 +1,20 @@
+{
+  "_comment": "Copy to the root of your service repo as .owasp-check.json. Profiles: run owasp_check.py --list-profiles.",
+  "profile": "p2-learner",
+  "fail_on": "high",
+  "ignore": [
+    {
+      "fingerprint": "0228a4360a908711",
+      "reason": "Route is behind the P1 ownership middleware (requireOwner) registered in app.ts; rule cannot see it",
+      "owner": "p2-team-lead",
+      "expires": "2027-02-28"
+    },
+    {
+      "rule": "CVE-2024-00000",
+      "path": "package-lock.json",
+      "reason": "Not reachable: vulnerable function unused; upgrade blocked by framework, ticket SKM-123",
+      "owner": "p2-team-lead",
+      "expires": "2027-01-15"
+    }
+  ]
+}

@@ -1,0 +1,96 @@
+{
+  "_comment": "One profile per SkillMap team. 'rules' are files in rules/semgrep. 'registry' are Semgrep Registry packs (skipped with --offline). 'manual_tags' pick which manual checks appear in the report. Teams can add a profile here or pass --profile with a comma list.",
+  "base": {
+    "description": "Every service and library",
+    "rules": ["skillmap-core-offline.yml", "skillmap-data-logging-errors.yml"],
+    "registry": ["p/owasp-top-ten", "p/secrets"],
+    "manual_tags": ["all"]
+  },
+  "p1-identity": {
+    "extends": "base",
+    "domains": ["P1"],
+    "description": "P1 Identity & Access: ThaiID OIDC, Cognito, SAML fallback, Verified Permissions",
+    "rules": ["skillmap-auth.yml", "skillmap-access-control.yml"],
+    "registry": ["p/jwt"],
+    "manual_tags": ["api", "auth", "idp"]
+  },
+  "p2-learner": {
+    "extends": "base",
+    "domains": ["P2"],
+    "description": "P2 Learner: profile, consent records, learning timeline",
+    "rules": ["skillmap-auth.yml", "skillmap-access-control.yml"],
+    "registry": ["p/jwt"],
+    "manual_tags": ["api", "auth", "pii", "events"]
+  },
+  "p3-competency": {
+    "extends": "base",
+    "domains": ["P3"],
+    "description": "P3 Competency: framework, skill-gap analysis, course/CLO mapping",
+    "rules": ["skillmap-auth.yml", "skillmap-access-control.yml"],
+    "registry": ["p/jwt"],
+    "manual_tags": ["api", "auth", "events"]
+  },
+  "p4-recommendation": {
+    "extends": "base",
+    "domains": ["P4"],
+    "description": "P4 Recommendation: ranking, search index, ML features",
+    "rules": ["skillmap-auth.yml", "skillmap-access-control.yml"],
+    "registry": ["p/jwt"],
+    "manual_tags": ["api", "auth", "ml", "events"]
+  },
+  "p5-portfolio": {
+    "extends": "base",
+    "domains": ["P5"],
+    "description": "P5 Portfolio: evidence files on EFS/S3, CV sharing links",
+    "rules": ["skillmap-auth.yml", "skillmap-access-control.yml"],
+    "registry": ["p/jwt"],
+    "manual_tags": ["api", "auth", "pii", "files", "sharing"]
+  },
+  "p6-ai-advisory": {
+    "extends": "base",
+    "domains": ["P6"],
+    "description": "P6 AI Advisory: Bedrock career advisor, conversation history",
+    "rules": ["skillmap-auth.yml", "skillmap-access-control.yml", "skillmap-ai-bedrock.yml"],
+    "registry": ["p/jwt"],
+    "manual_tags": ["api", "auth", "pii", "llm"]
+  },
+  "p7-data-governance": {
+    "extends": "base",
+    "domains": ["P7"],
+    "description": "P7 Data Governance: consent ledger, PDPA policy decisions, Lake Formation",
+    "rules": ["skillmap-auth.yml", "skillmap-access-control.yml"],
+    "registry": ["p/jwt"],
+    "manual_tags": ["api", "auth", "pii", "consent", "events"]
+  },
+  "p8-labour-market": {
+    "extends": "base",
+    "domains": ["P8"],
+    "description": "P8 Labour Market: occupation and demand datasets, batch loads",
+    "rules": ["skillmap-auth.yml", "skillmap-access-control.yml"],
+    "registry": [],
+    "manual_tags": ["api", "batch"]
+  },
+  "p9-platform": {
+    "extends": "base",
+    "domains": ["P9"],
+    "description": "P9 Platform & Integration: API Gateway, EventBridge, Step Functions/Glue, S3 Data Tank, IaC",
+    "rules": ["skillmap-access-control.yml"],
+    "registry": ["p/dockerfile", "p/terraform", "p/gitlab"],
+    "manual_tags": ["gateway", "iac", "events", "batch"]
+  },
+  "frontend": {
+    "extends": "base",
+    "domains": ["Web"],
+    "description": "Learner/employer web front end",
+    "rules": ["skillmap-auth.yml", "skillmap-ai-bedrock.yml"],
+    "registry": ["p/react", "p/xss"],
+    "manual_tags": ["frontend", "auth"]
+  },
+  "all": {
+    "extends": "base",
+    "description": "Everything (security team, nightly pipeline)",
+    "rules": ["skillmap-auth.yml", "skillmap-access-control.yml", "skillmap-ai-bedrock.yml"],
+    "registry": ["p/jwt", "p/dockerfile", "p/terraform"],
+    "manual_tags": ["api", "auth", "idp", "pii", "files", "sharing", "llm", "consent", "events", "gateway", "iac", "batch", "ml", "frontend"]
+  }
+}

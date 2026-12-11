@@ -1,0 +1,53 @@
+# SkillMap gitleaks config: the built-in gitleaks rules + SkillMap / PDPA specific rules.
+# Thai national ID hits are checked against the ID checksum by owasp_check.py to cut false positives.
+title = "SkillMap secrets and PDPA personal data"
+
+[extend]
+useDefault = true
+
+[[rules]]
+id = "skillmap-thai-national-id"
+description = "Thai national ID number (13 digits) next to an ID keyword: real learner PII must not be in code, fixtures or seed data"
+regex = '''(?i)(?:citizen|national|id[_ -]?card|thai[_ -]?id|pid|เลขประจำตัวประชาชน|บัตรประชาชน)[\w"' ]{0,20}[:=,\s"']{1,4}([1-8][ -]?\d{4}[ -]?\d{5}[ -]?\d{2}[ -]?\d)\b'''
+secretGroup = 1
+keywords = ["citizen", "national", "idcard", "id_card", "id card", "thaiid", "thai_id", "pid", "เลขประจำตัวประชาชน", "บัตรประชาชน"]
+tags = ["pii", "pdpa"]
+
+[[rules]]
+id = "skillmap-cognito-client-secret"
+description = "Amazon Cognito app client secret"
+regex = '''(?i)(?:cognito|client)[_-]?secret["'\s:=]{1,6}([a-z0-9]{50,52})\b'''
+secretGroup = 1
+keywords = ["cognito", "client_secret", "clientsecret", "client-secret"]
+tags = ["secret", "auth"]
+
+[[rules]]
+id = "skillmap-thaiid-oidc-secret"
+description = "ThaiID / DOPA OIDC client secret or API key"
+regex = '''(?i)(?:thaiid|thai_id|dopa)[\w-]{0,20}(?:secret|api[_-]?key|token)["'\s:=]{1,6}["']?([A-Za-z0-9_\-\.+/=]{16,})'''
+secretGroup = 1
+keywords = ["thaiid", "thai_id", "dopa"]
+tags = ["secret", "auth"]
+
+[[rules]]
+id = "skillmap-db-connection-string-with-password"
+description = "Database URL with an embedded password (Aurora/Postgres/MySQL)"
+regex = '''(?i)\b(?:postgres(?:ql)?|mysql|mariadb|mongodb(?:\+srv)?|redis)://[^:\s/]+:([^@\s/'"]{4,})@[^\s'"]+'''
+secretGroup = 1
+keywords = ["postgres", "mysql", "mariadb", "mongodb", "redis"]
+tags = ["secret", "database"]
+
+[[rules]]
+id = "skillmap-bedrock-guardrail-or-system-prompt-secret"
+description = "Secret or credential pasted into an LLM system prompt"
+regex = '''(?i)(?:system[_ ]?prompt|instructions)[^\n]{0,200}(?:password|api[_ ]?key|secret)\s*(?:is|=|:)\s*["']?([A-Za-z0-9_\-]{8,})'''
+secretGroup = 1
+keywords = ["system_prompt", "systemprompt", "system prompt", "instructions"]
+tags = ["secret", "llm"]
+
+[allowlist]
+description = "Test fixtures that only hold fake data"
+paths = [
+  '''(?i)(^|/)(node_modules|vendor|\.venv|venv|dist|build|\.git)/''',
+  '''(?i)\.owasp-check/''',
+]
