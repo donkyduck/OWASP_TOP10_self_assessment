@@ -1,0 +1,19 @@
+{
+  "profile": "p5-portfolio,p6-ai-advisory,frontend",
+  "fail_on": "high",
+  "ignore": [
+    {
+      "rule": "core-insecure-random-for-secrets",
+      "path": "api-python/",
+      "reason": "Demo only: OTP generator is replaced by Cognito custom auth in sprint 14",
+      "owner": "p2-team",
+      "expires": "2027-01-31"
+    },
+    {
+      "rule": "CKV_DOCKER_2",
+      "reason": "Old exception that has run out",
+      "owner": "p9-team",
+      "expires": "2026-01-01"
+    }
+  ]
+}

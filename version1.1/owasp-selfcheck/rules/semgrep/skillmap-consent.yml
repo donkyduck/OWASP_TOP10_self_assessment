@@ -1,0 +1,118 @@
+# SkillMap custom rules: PDPA consent (P7). Heuristics with LOW confidence.
+# They flag a function that sends learner data to the AI advisor (Bedrock) or creates a share link,
+# when the function never mentions consent. If the P7 consent check runs earlier (middleware, decorator),
+# add `# nosemgrep: <rule-id>` with where it runs, or name the guard so it contains "consent".
+rules:
+- id: skillmap-consent-missing-before-llm-python
+  languages: [python]
+  severity: WARNING
+  message: >-
+    '$F' sends data to Bedrock but never checks P7 consent. Under PDPA the AI advisor may only use a learner's
+    profile and conversation with consent for that purpose. Call the P7 consent check (e.g.
+    require_consent(learner_id, "ai_advice")) before building the prompt, and fail closed.
+  metadata:
+    owasp: ["A01:2025 - Broken Access Control", "A01:2021 - Broken Access Control"]
+    owasp-llm: "LLM02:2025 - Sensitive Information Disclosure"
+    cwe: ["CWE-359: Exposure of Private Personal Information to an Unauthorized Actor"]
+    pdpa: "Section 19 / 24 consent and lawful basis"
+    confidence: LOW
+    category: security
+  patterns:
+    - pattern-either:
+      - pattern: |
+          def $F(...):
+            ...
+            <... $C.$CALL(...) ...>
+            ...
+      - pattern: |
+          async def $F(...):
+            ...
+            <... $C.$CALL(...) ...>
+            ...
+    - metavariable-regex:
+        metavariable: $CALL
+        regex: '^(converse|converse_stream|invoke_model|invoke_model_with_response_stream|retrieve_and_generate)$'
+    - pattern-not-regex: '(?i)consent'
+    - focus-metavariable: $F
+
+- id: skillmap-consent-missing-before-share-python
+  languages: [python]
+  severity: WARNING
+  message: >-
+    '$F' creates a presigned link (portfolio/CV share) but never checks P7 consent. Check that the learner
+    consented to sharing with this recipient, and re-check when the link is opened so withdrawal revokes it.
+  metadata:
+    owasp: ["A01:2025 - Broken Access Control", "A01:2021 - Broken Access Control"]
+    cwe: ["CWE-359: Exposure of Private Personal Information to an Unauthorized Actor"]
+    pdpa: "Section 19 consent; withdrawal under Section 19 paragraph 5"
+    confidence: LOW
+    category: security
+  patterns:
+    - pattern-either:
+      - pattern: |
+          def $F(...):
+            ...
+            <... $C.$CALL(...) ...>
+            ...
+      - pattern: |
+          async def $F(...):
+            ...
+            <... $C.$CALL(...) ...>
+            ...
+    - metavariable-regex:
+        metavariable: $CALL
+        regex: '^(generate_presigned_url|generate_presigned_post)$'
+    - pattern-not-regex: '(?i)consent'
+    - focus-metavariable: $F
+
+- id: skillmap-consent-missing-before-llm-js
+  languages: [javascript, typescript]
+  severity: WARNING
+  message: >-
+    '$F' sends data to Bedrock but never checks P7 consent. Call the P7 consent check before building the
+    prompt, and fail closed.
+  metadata:
+    owasp: ["A01:2025 - Broken Access Control", "A01:2021 - Broken Access Control"]
+    owasp-llm: "LLM02:2025 - Sensitive Information Disclosure"
+    cwe: ["CWE-359: Exposure of Private Personal Information to an Unauthorized Actor"]
+    confidence: LOW
+    category: security
+  patterns:
+    - pattern-either:
+      - pattern: |
+          function $F(...) { ... <... new $CMD(...) ...>; ... }
+      - pattern: |
+          async function $F(...) { ... <... new $CMD(...) ...>; ... }
+      - pattern: |
+          const $F = async (...) => { ... <... new $CMD(...) ...>; ... }
+      - pattern: |
+          const $F = (...) => { ... <... new $CMD(...) ...>; ... }
+    - metavariable-regex:
+        metavariable: $CMD
+        regex: '^(ConverseCommand|ConverseStreamCommand|InvokeModelCommand|InvokeModelWithResponseStreamCommand|RetrieveAndGenerateCommand)$'
+    - pattern-not-regex: '(?i)consent'
+    - focus-metavariable: $F
+
+- id: skillmap-consent-missing-before-share-js
+  languages: [javascript, typescript]
+  severity: WARNING
+  message: >-
+    '$F' creates a presigned link (portfolio/CV share) but never checks P7 consent. Check consent for this
+    recipient and re-check when the link is opened.
+  metadata:
+    owasp: ["A01:2025 - Broken Access Control", "A01:2021 - Broken Access Control"]
+    cwe: ["CWE-359: Exposure of Private Personal Information to an Unauthorized Actor"]
+    confidence: LOW
+    category: security
+  patterns:
+    - pattern-either:
+      - pattern: |
+          function $F(...) { ... <... getSignedUrl(...) ...>; ... }
+      - pattern: |
+          async function $F(...) { ... <... getSignedUrl(...) ...>; ... }
+      - pattern: |
+          const $F = async (...) => { ... <... getSignedUrl(...) ...>; ... }
+      - pattern: |
+          const $F = (...) => { ... <... getSignedUrl(...) ...>; ... }
+    - pattern-not-regex: '(?i)consent'
+    - focus-metavariable: $F

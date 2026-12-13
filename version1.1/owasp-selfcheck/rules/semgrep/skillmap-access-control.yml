@@ -1,0 +1,322 @@
+# SkillMap custom rules: access control (OWASP A01:2025 / API1 BOLA, API3 BOPLA, API5 BFLA)
+# These are heuristics. They flag code that loads or changes a record by an id from the URL
+# without ever touching the caller's identity in the same handler. Confirm by hand, then either
+# fix it or add `# nosemgrep: <rule-id>` with a one-line reason (reviewed in MR).
+rules:
+- id: skillmap-bola-express-lookup-without-caller
+  languages: [javascript, typescript]
+  severity: WARNING
+  message: >-
+    Possible BOLA/IDOR: '$M.$FIND' uses an id taken from the URL (req.params.$ID) and this handler never
+    reads the caller identity ($REQ.user / $REQ.auth). Any signed-in user could read or change another
+    learner's record. Scope the query to the caller (e.g. ownerId: $REQ.user.sub) or call the P1
+    authorization check (Keycloak roles / Authorization Services) before returning data.
+  metadata:
+    owasp: ["A01:2025 - Broken Access Control", "A01:2021 - Broken Access Control"]
+    owasp-api: "API1:2023 - Broken Object Level Authorization"
+    cwe: ["CWE-639: Authorization Bypass Through User-Controlled Key"]
+    skillmap-domains: [P2, P3, P5, P6]
+    confidence: MEDIUM
+    category: security
+  patterns:
+    - pattern-either:
+      - pattern: '$M.$FIND($REQ.params.$ID, ...)'
+      - pattern: '$M.$FIND({..., $K: $REQ.params.$ID, ...}, ...)'
+      - pattern: '$M.$FIND({..., where: {..., $K: $REQ.params.$ID, ...}, ...}, ...)'
+      - pattern: '$M.$FIND({..., Key: {..., $K: $REQ.params.$ID, ...}, ...}, ...)'
+    - metavariable-regex:
+        metavariable: $FIND
+        regex: '^(find\w*|get\w*|delete\w*|update\w*|destroy|remove|query|upsert|put\w*|send)$'
+    - pattern-not: '$M.$FIND(..., <... $REQ.user ...>, ...)'
+    - pattern-not: '$M.$FIND(..., <... $REQ.auth ...>, ...)'
+    - pattern-not-inside: |
+        ($REQ, ...) => {
+          ...
+          <... $REQ.user ...>
+          ...
+        }
+    - pattern-not-inside: |
+        ($REQ, ...) => {
+          ...
+          <... $REQ.auth ...>
+          ...
+        }
+    - pattern-not-inside: |
+        function $FN($REQ, ...) {
+          ...
+          <... $REQ.user ...>
+          ...
+        }
+    - pattern-not-inside: |
+        function $FN($REQ, ...) {
+          ...
+          <... $REQ.auth ...>
+          ...
+        }
+
+- id: skillmap-bola-nestjs-param-without-caller
+  languages: [typescript]
+  severity: WARNING
+  message: >-
+    Possible BOLA/IDOR: this NestJS handler takes '$ID' from the URL with @Param and passes it to a data
+    call, but the method has no caller-identity parameter (@Req, @User, @CurrentUser, @AuthUser).
+    Check that the record belongs to the caller or that a guard enforces per-object permission.
+  metadata:
+    owasp: ["A01:2025 - Broken Access Control", "A01:2021 - Broken Access Control"]
+    owasp-api: "API1:2023 - Broken Object Level Authorization"
+    cwe: ["CWE-639: Authorization Bypass Through User-Controlled Key"]
+    confidence: LOW
+    category: security
+  patterns:
+    - pattern-inside: |
+        class $C {
+          ...
+          @$VERB(...)
+          $METHOD(..., @Param(...) $ID, ...) { ... }
+          ...
+        }
+    - pattern: '$OBJ.$FIND(..., <... $ID ...>, ...)'
+    - metavariable-regex:
+        metavariable: $FIND
+        regex: '^(find\w*|get\w*|delete\w*|update\w*|remove|softDelete|save|query)$'
+    - metavariable-regex:
+        metavariable: $VERB
+        regex: '^(Get|Put|Patch|Delete|Post)$'
+    - pattern-not-inside: |
+        $METHOD(..., @Req() $R, ...) { ... }
+    - pattern-not-inside: |
+        $METHOD(..., @Request() $R, ...) { ... }
+    - pattern-not-inside: |
+        $METHOD(..., @User() $U, ...) { ... }
+    - pattern-not-inside: |
+        $METHOD(..., @CurrentUser() $U, ...) { ... }
+    - pattern-not-inside: |
+        $METHOD(..., @AuthUser() $U, ...) { ... }
+
+- id: skillmap-bola-python-route-without-ownership
+  languages: [python]
+  severity: WARNING
+  message: >-
+    Possible BOLA/IDOR: route '$PATH' takes an object id from the URL, and handler '$F' never compares the
+    record with the caller (no owner/user/learner id check and no authorize()/check_permission() call).
+    Load the record scoped to the caller, or call the P1 authorization check before returning it.
+  metadata:
+    owasp: ["A01:2025 - Broken Access Control", "A01:2021 - Broken Access Control"]
+    owasp-api: "API1:2023 - Broken Object Level Authorization"
+    cwe: ["CWE-639: Authorization Bypass Through User-Controlled Key"]
+    confidence: LOW
+    category: security
+  patterns:
+    - pattern-either:
+      - pattern: |
+          @$APP.$VERB($PATH, ...)
+          def $F(...):
+            ...
+      - pattern: |
+          @$APP.$VERB($PATH, ...)
+          async def $F(...):
+            ...
+    - metavariable-regex:
+        metavariable: $VERB
+        regex: '^(get|put|patch|delete|post|route|api_route)$'
+    - metavariable-regex:
+        metavariable: $PATH
+        regex: '.*[{<](\w+:)?\w*id[}>].*'
+    - pattern-not: |
+        @$APP.$VERB($PATH, ...)
+        def $F(...):
+          ...
+          <... $X.owner_id ...>
+          ...
+    - pattern-not: |
+        @$APP.$VERB($PATH, ...)
+        async def $F(...):
+          ...
+          <... $X.owner_id ...>
+          ...
+    - pattern-not: |
+        @$APP.$VERB($PATH, ...)
+        def $F(...):
+          ...
+          <... $X.user_id ...>
+          ...
+    - pattern-not: |
+        @$APP.$VERB($PATH, ...)
+        async def $F(...):
+          ...
+          <... $X.user_id ...>
+          ...
+    - pattern-not: |
+        @$APP.$VERB($PATH, ...)
+        def $F(...):
+          ...
+          <... $X.learner_id ...>
+          ...
+    - pattern-not: |
+        @$APP.$VERB($PATH, ...)
+        async def $F(...):
+          ...
+          <... $X.learner_id ...>
+          ...
+    - pattern-not: |
+        @$APP.$VERB($PATH, ...)
+        def $F(...):
+          ...
+          <... authorize(...) ...>
+          ...
+    - pattern-not: |
+        @$APP.$VERB($PATH, ...)
+        async def $F(...):
+          ...
+          <... authorize(...) ...>
+          ...
+    - pattern-not: |
+        @$APP.$VERB($PATH, ...)
+        def $F(...):
+          ...
+          <... check_permission(...) ...>
+          ...
+    - pattern-not: |
+        @$APP.$VERB($PATH, ...)
+        async def $F(...):
+          ...
+          <... check_permission(...) ...>
+          ...
+    - focus-metavariable: $F
+
+- id: skillmap-bola-spring-pathvariable-without-principal
+  languages: [java]
+  severity: WARNING
+  message: >-
+    Possible BOLA/IDOR: '$METHOD' loads data with an @PathVariable id but has no caller parameter
+    (Principal, Authentication, @AuthenticationPrincipal, Jwt) and no @PreAuthorize/@PostAuthorize.
+    Check the record belongs to the caller before returning or changing it.
+  metadata:
+    owasp: ["A01:2025 - Broken Access Control", "A01:2021 - Broken Access Control"]
+    owasp-api: "API1:2023 - Broken Object Level Authorization"
+    cwe: ["CWE-639: Authorization Bypass Through User-Controlled Key"]
+    confidence: LOW
+    category: security
+  patterns:
+    - pattern: |
+        @$MAP(...)
+        $RET $METHOD(..., @PathVariable $T $ID, ...) { ... }
+    - metavariable-regex:
+        metavariable: $MAP
+        regex: '^(GetMapping|PutMapping|PatchMapping|DeleteMapping|PostMapping|RequestMapping)$'
+    - pattern-not: |
+        @$MAP(...)
+        $RET $METHOD(..., Principal $P, ...) { ... }
+    - pattern-not: |
+        @$MAP(...)
+        $RET $METHOD(..., Authentication $P, ...) { ... }
+    - pattern-not: |
+        @$MAP(...)
+        $RET $METHOD(..., @AuthenticationPrincipal $PT $P, ...) { ... }
+    - pattern-not: |
+        @PreAuthorize(...)
+        @$MAP(...)
+        $RET $METHOD(...) { ... }
+    - pattern-not: |
+        @$MAP(...)
+        @PreAuthorize(...)
+        $RET $METHOD(...) { ... }
+    - pattern-not: |
+        @PostAuthorize(...)
+        @$MAP(...)
+        $RET $METHOD(...) { ... }
+    - focus-metavariable: $METHOD
+
+- id: skillmap-mass-assignment-request-body
+  languages: [javascript, typescript]
+  severity: WARNING
+  message: >-
+    Mass assignment (API3 BOPLA): the whole request body is written to the model. A caller can set
+    fields they should not (role, ownerId, consentStatus, verified). Pick allowed fields explicitly
+    or validate with a strict schema (zod/joi/class-validator with whitelist: true).
+  metadata:
+    owasp: ["A01:2025 - Broken Access Control", "A01:2021 - Broken Access Control"]
+    owasp-api: "API3:2023 - Broken Object Property Level Authorization"
+    cwe: ["CWE-915: Improperly Controlled Modification of Dynamically-Determined Object Attributes"]
+    confidence: MEDIUM
+    category: security
+  pattern-either:
+    - pattern: '$M.create($REQ.body, ...)'
+    - pattern: 'new $M($REQ.body)'
+    - pattern: '$M.update($REQ.body, ...)'
+    - pattern: '$M.$UPD($X, $REQ.body, ...)'
+    - pattern: 'Object.assign($OBJ, $REQ.body)'
+    - pattern: '$M.insert($REQ.body)'
+    - pattern: '{...$REQ.body}'
+
+- id: skillmap-mass-assignment-python
+  languages: [python]
+  severity: WARNING
+  message: >-
+    Mass assignment (API3 BOPLA): request data is unpacked straight into a model or setattr loop.
+    A caller can set protected fields (role, owner_id, consent). Use an explicit input schema.
+  metadata:
+    owasp: ["A01:2025 - Broken Access Control", "A01:2021 - Broken Access Control"]
+    owasp-api: "API3:2023 - Broken Object Property Level Authorization"
+    cwe: ["CWE-915: Improperly Controlled Modification of Dynamically-Determined Object Attributes"]
+    confidence: MEDIUM
+    category: security
+  pattern-either:
+    - pattern: '$M(**request.json)'
+    - pattern: '$M(**request.get_json(...))'
+    - pattern: '$M(**request.form)'
+    - pattern: '$M(**$BODY.dict())'
+    - pattern: '$M(**$BODY.model_dump())'
+    - pattern: |
+        for $K, $V in $BODY.items():
+          ...
+          setattr($OBJ, $K, $V)
+
+- id: skillmap-s3-presigned-url-long-expiry
+  languages: [python]
+  severity: WARNING
+  message: >-
+    P5 share links: presigned S3 URL lives for $SEC seconds. A leaked CV/evidence link stays usable that
+    long and cannot be revoked. Keep it to 900s or less, and serve shares through P7-checked links.
+  metadata:
+    owasp: ["A01:2025 - Broken Access Control", "A01:2021 - Broken Access Control"]
+    cwe: ["CWE-613: Insufficient Session Expiration"]
+    category: security
+  patterns:
+    - pattern: '$S3.generate_presigned_url(..., ExpiresIn=$SEC, ...)'
+    - metavariable-comparison:
+        metavariable: $SEC
+        comparison: $SEC > 900
+
+- id: skillmap-s3-presigned-url-long-expiry-js
+  languages: [javascript, typescript]
+  severity: WARNING
+  message: >-
+    P5 share links: presigned S3 URL lives for $SEC seconds. Keep it to 900s or less, and serve shares
+    through P7-checked links so they can be revoked when consent is withdrawn.
+  metadata:
+    owasp: ["A01:2025 - Broken Access Control", "A01:2021 - Broken Access Control"]
+    cwe: ["CWE-613: Insufficient Session Expiration"]
+    category: security
+  patterns:
+    - pattern: 'getSignedUrl($C, $CMD, {..., expiresIn: $SEC, ...})'
+    - metavariable-comparison:
+        metavariable: $SEC
+        comparison: $SEC > 900
+
+- id: skillmap-cors-wildcard-with-credentials
+  languages: [javascript, typescript]
+  severity: ERROR
+  message: >-
+    CORS reflects any origin while allowing credentials. Any website could call SkillMap APIs with the
+    learner's session. List the SkillMap front-end origins explicitly.
+  metadata:
+    owasp: ["A02:2025 - Security Misconfiguration", "A05:2021 - Security Misconfiguration"]
+    owasp-api: "API8:2023 - Security Misconfiguration"
+    cwe: ["CWE-942: Permissive Cross-domain Policy with Untrusted Domains"]
+    category: security
+  pattern-either:
+    - pattern: 'cors({..., origin: true, ..., credentials: true, ...})'
+    - pattern: "cors({..., origin: '*', ..., credentials: true, ...})"
+    - pattern: 'cors({..., credentials: true, ..., origin: true, ...})'
+    - pattern: "cors({..., credentials: true, ..., origin: '*', ...})"

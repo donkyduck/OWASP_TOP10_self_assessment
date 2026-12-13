@@ -1,0 +1,8 @@
+{
+  "_comment": "Scanner versions used by owasp_check.py (Docker fallback) and by ci/owasp-selfcheck.gitlab-ci.yml. Change both together, or override one run with env OWASP_<TOOL>_VERSION.",
+  "semgrep": "1.188.0",
+  "gitleaks": "8.24.2",
+  "trivy": "0.58.2",
+  "checkov": "3.4.14",
+  "zap": "2.16.1"
+}

@@ -1,0 +1,15 @@
+#!/usr/bin/env bash
+# Git pre-commit hook: blocks a commit that adds a secret, a real Thai ID, or a new HIGH finding.
+# Install:  cp tools/owasp-selfcheck/hooks/pre-commit .git/hooks/pre-commit && chmod +x .git/hooks/pre-commit
+# Skip once (e.g. WIP on a branch): git commit --no-verify
+ROOT="$(git rev-parse --show-toplevel)"
+TOOL="${OWASP_SELFCHECK_DIR:-$ROOT/tools/owasp-selfcheck}"
+[ -f "$TOOL/owasp_check.py" ] || { echo "owasp-selfcheck not found at $TOOL (set OWASP_SELFCHECK_DIR)"; exit 0; }
+git rev-parse --verify HEAD >/dev/null 2>&1 || exit 0   # first commit: nothing to compare
+python3 "$TOOL/owasp_check.py" "$ROOT" --only semgrep,gitleaks --changed-since HEAD --offline --fail-on high \
+  --out "$ROOT/.owasp-check/pre-commit" 2>/dev/null | tail -n 21
+status=${PIPESTATUS[0]}
+if [ "$status" -ne 0 ]; then
+  echo "Commit blocked by OWASP self-check. Details: .owasp-check/pre-commit/report.md"
+fi
+exit "$status"

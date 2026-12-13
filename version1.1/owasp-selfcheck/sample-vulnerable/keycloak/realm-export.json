@@ -1,0 +1,15 @@
+{
+  "realm": "skillmap",
+  "sslRequired": "none",
+  "bruteForceProtected": false,
+  "accessTokenLifespan": 3600,
+  "clients": [
+    {"clientId": "admin-cli", "publicClient": true, "directAccessGrantsEnabled": true},
+    {"clientId": "skillmap-web", "publicClient": true, "directAccessGrantsEnabled": true, "implicitFlowEnabled": true,
+     "redirectUris": ["*"], "webOrigins": ["*"], "attributes": {}},
+    {"clientId": "skillmap-mobile", "publicClient": true, "redirectUris": ["th.skillmap.app:/cb"],
+     "attributes": {"pkce.code.challenge.method": "S256"}},
+    {"clientId": "p2-learner-api", "publicClient": false, "bearerOnly": true}
+  ],
+  "identityProviders": [{"alias": "thaiid", "providerId": "oidc", "trustEmail": true}]
+}

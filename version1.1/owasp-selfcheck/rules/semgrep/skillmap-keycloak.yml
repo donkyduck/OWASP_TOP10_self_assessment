@@ -1,0 +1,140 @@
+# SkillMap custom rules: Keycloak (P1). Covers realm exports kept in the repo (realm-export.json,
+# keycloak/*.json), Keycloak containers in Docker/compose files, and keycloak-js in the front end.
+# Settings changed only in the admin console are not visible here: export the realm to the repo.
+rules:
+- id: keycloak-realm-ssl-not-required
+  languages: [json]
+  severity: ERROR
+  message: Realm has sslRequired "none". Tokens and passwords can travel over plain HTTP. Use "external" or "all".
+  metadata:
+    owasp: ["A04:2025 - Cryptographic Failures", "A02:2021 - Cryptographic Failures"]
+    cwe: ["CWE-319: Cleartext Transmission of Sensitive Information"]
+    category: security
+  pattern: '{..., "sslRequired": "none", ...}'
+
+- id: keycloak-realm-bruteforce-off
+  languages: [json]
+  severity: WARNING
+  message: Realm has brute-force detection off. Turn on bruteForceProtected (with lockout) for ThaiID-linked accounts.
+  metadata:
+    owasp: ["A07:2025 - Authentication Failures", "A07:2021 - Identification and Authentication Failures"]
+    cwe: ["CWE-307: Improper Restriction of Excessive Authentication Attempts"]
+    category: security
+  patterns:
+    - pattern: '{..., "realm": $R, ..., "bruteForceProtected": false, ...}'
+
+- id: keycloak-client-implicit-flow
+  languages: [json]
+  severity: ERROR
+  message: Keycloak client $ID has the implicit flow on. Tokens end up in URLs and browser history. Turn it off and use code + PKCE.
+  metadata:
+    owasp: ["A07:2025 - Authentication Failures", "A07:2021 - Identification and Authentication Failures"]
+    cwe: ["CWE-598: Use of GET Request Method With Sensitive Query Strings"]
+    category: security
+  pattern: '{..., "clientId": $ID, ..., "implicitFlowEnabled": true, ...}'
+
+- id: keycloak-public-client-password-grant
+  languages: [json]
+  severity: ERROR
+  message: >-
+    Public client $ID allows direct access grants (password grant). Any app can collect user passwords and
+    bypass ThaiID / MFA. Turn off directAccessGrantsEnabled.
+  metadata:
+    owasp: ["A07:2025 - Authentication Failures", "A07:2021 - Identification and Authentication Failures"]
+    cwe: ["CWE-287: Improper Authentication"]
+    category: security
+  patterns:
+    - pattern: '{..., "clientId": $ID, ..., "publicClient": true, ..., "directAccessGrantsEnabled": true, ...}'
+    - metavariable-regex:
+        metavariable: $ID
+        regex: '^"(?!admin-cli")[^"]*"$'
+
+- id: keycloak-client-wildcard-redirect
+  languages: [json]
+  severity: ERROR
+  message: >-
+    Client $ID accepts any redirect URI or web origin ("*"). An attacker can steal authorization codes or
+    call APIs cross-origin. List exact SkillMap URLs.
+  metadata:
+    owasp: ["A01:2025 - Broken Access Control", "A01:2021 - Broken Access Control"]
+    cwe: ["CWE-601: URL Redirection to Untrusted Site ('Open Redirect')"]
+    category: security
+  pattern-either:
+    - pattern: '{..., "clientId": $ID, ..., "redirectUris": [..., "*", ...], ...}'
+    - pattern: '{..., "clientId": $ID, ..., "redirectUris": [..., "http://*", ...], ...}'
+    - pattern: '{..., "clientId": $ID, ..., "redirectUris": [..., "https://*", ...], ...}'
+    - pattern: '{..., "clientId": $ID, ..., "webOrigins": [..., "*", ...], ...}'
+
+- id: keycloak-public-client-without-pkce
+  languages: [json]
+  severity: WARNING
+  message: Public client $ID does not require PKCE. Set attribute "pkce.code.challenge.method" to "S256".
+  metadata:
+    owasp: ["A07:2025 - Authentication Failures", "A07:2021 - Identification and Authentication Failures"]
+    cwe: ["CWE-287: Improper Authentication"]
+    category: security
+  patterns:
+    - pattern: '{..., "clientId": $ID, ..., "publicClient": true, ...}'
+    - pattern-not: '{..., "attributes": {..., "pkce.code.challenge.method": "S256", ...}, ...}'
+    - pattern-not: '{..., "bearerOnly": true, ...}'
+    - pattern-not: '{..., "standardFlowEnabled": false, ...}'
+    - metavariable-regex:
+        metavariable: $ID
+        regex: '^"(?!(admin-cli|account|account-console|security-admin-console|broker|realm-management)")[^"]*"$'
+
+- id: keycloak-long-access-token
+  languages: [json]
+  severity: WARNING
+  message: Access tokens live $SEC seconds. Keep accessTokenLifespan at 300-900 seconds; a stolen token works that long.
+  metadata:
+    owasp: ["A07:2025 - Authentication Failures", "A07:2021 - Identification and Authentication Failures"]
+    cwe: ["CWE-613: Insufficient Session Expiration"]
+    category: security
+  patterns:
+    - pattern: '{..., "accessTokenLifespan": $SEC, ...}'
+    - metavariable-comparison:
+        metavariable: $SEC
+        comparison: $SEC > 900
+
+- id: keycloak-idp-trust-email
+  languages: [json]
+  severity: WARNING
+  message: >-
+    Identity provider $ALIAS has trustEmail on. An external IdP account with a matching (unverified) e-mail can
+    take over a SkillMap account at first login. Turn it off unless the IdP verifies e-mails.
+  metadata:
+    owasp: ["A07:2025 - Authentication Failures", "A07:2021 - Identification and Authentication Failures"]
+    cwe: ["CWE-287: Improper Authentication"]
+    category: security
+  pattern: '{..., "alias": $ALIAS, ..., "trustEmail": true, ...}'
+
+- id: keycloak-container-insecure-settings
+  languages: [generic]
+  severity: WARNING
+  message: >-
+    Keycloak container setting is unsafe outside a laptop: start-dev, a hard-coded bootstrap admin password,
+    plain HTTP, or hostname-strict off. Use 'start' with TLS (or a TLS proxy and KC_PROXY_HEADERS), and admin
+    credentials from Secrets Manager.
+  metadata:
+    owasp: ["A02:2025 - Security Misconfiguration", "A05:2021 - Security Misconfiguration"]
+    cwe: ["CWE-1188: Initialization of a Resource with an Insecure Default"]
+    category: security
+  paths:
+    include: ["Dockerfile*", "*.yml", "*.yaml", "*.env", "*.tf", "*.json"]
+  pattern-either:
+    - pattern-regex: '(?i)\bkc\.sh\s+start-dev\b|command:\s*\[?\s*"?start-dev'
+    - pattern-regex: '(?i)\b(KEYCLOAK_ADMIN_PASSWORD|KC_BOOTSTRAP_ADMIN_PASSWORD)\s*[:=]\s*"?(?!\$\{)[^"\s$]{1,}'
+    - pattern-regex: '(?i)\bKC_HOSTNAME_STRICT\s*[:=]\s*"?false'
+
+- id: keycloak-js-implicit-or-no-pkce
+  languages: [javascript, typescript]
+  severity: WARNING
+  message: keycloak-js is initialised with the implicit flow or PKCE turned off. Use flow 'standard' with pkceMethod 'S256'.
+  metadata:
+    owasp: ["A07:2025 - Authentication Failures", "A07:2021 - Identification and Authentication Failures"]
+    cwe: ["CWE-287: Improper Authentication"]
+    category: security
+  pattern-either:
+    - pattern: "$KC.init({..., flow: 'implicit', ...})"
+    - pattern: '$KC.init({..., flow: "implicit", ...})'
+    - pattern: '$KC.init({..., pkceMethod: false, ...})'

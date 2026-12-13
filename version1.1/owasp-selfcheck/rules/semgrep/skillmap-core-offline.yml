@@ -1,0 +1,389 @@
+# Core OWASP checks that work with no internet access.
+# When the Semgrep Registry is reachable, the script also runs p/owasp-top-ten and the language packs,
+# which are much broader. These rules are the safety net for --offline runs and blocked networks.
+rules:
+- id: core-sqli-string-built-python
+  languages: [python]
+  severity: ERROR
+  message: SQL built from strings. Use bound parameters (cursor.execute(sql, params) / SQLAlchemy bindparams).
+  metadata:
+    owasp: ["A05:2025 - Injection", "A03:2021 - Injection"]
+    cwe: ["CWE-89: Improper Neutralization of Special Elements used in an SQL Command ('SQL Injection')"]
+    category: security
+  pattern-either:
+    - pattern: '$CUR.execute(f"...", ...)'
+    - pattern: '$CUR.execute("..." % $X, ...)'
+    - pattern: '$CUR.execute("..." + $X, ...)'
+    - pattern: '$CUR.execute("..." + $X + "...", ...)'
+    - pattern: '$CUR.execute("...".format(...), ...)'
+    - pattern: 'text(f"...")'
+    - pattern: '$DB.raw(f"...", ...)'
+
+- id: core-sqli-string-built-js
+  languages: [javascript, typescript]
+  severity: ERROR
+  message: SQL built from strings/template literals. Use placeholders ($1, ?) or the ORM's query builder.
+  metadata:
+    owasp: ["A05:2025 - Injection", "A03:2021 - Injection"]
+    cwe: ["CWE-89: Improper Neutralization of Special Elements used in an SQL Command ('SQL Injection')"]
+    category: security
+  patterns:
+    - pattern-either:
+      - pattern: '$DB.$Q(`...${$X}...`, ...)'
+      - pattern: '$DB.$Q("..." + $X, ...)'
+      - pattern: '$DB.$Q("..." + $X + "...", ...)'
+      - pattern: '$DB.$Q($A + $X, ...)'
+    - metavariable-regex:
+        metavariable: $Q
+        regex: '^(query|execute|raw|\$queryRawUnsafe|\$executeRawUnsafe|sequelize\.query)$'
+
+- id: core-sqli-string-built-java
+  languages: [java]
+  severity: ERROR
+  message: SQL built by string concatenation. Use PreparedStatement parameters or JPA named parameters.
+  metadata:
+    owasp: ["A05:2025 - Injection", "A03:2021 - Injection"]
+    cwe: ["CWE-89: Improper Neutralization of Special Elements used in an SQL Command ('SQL Injection')"]
+    category: security
+  pattern-either:
+    - pattern: '$S.executeQuery("..." + $X)'
+    - pattern: '$S.executeQuery("..." + $X + "...")'
+    - pattern: '$S.execute("..." + $X)'
+    - pattern: '$S.execute("..." + $X + "...")'
+    - pattern: '$S.executeUpdate("..." + $X)'
+    - pattern: '$S.executeUpdate("..." + $X + "...")'
+    - pattern: '$EM.createQuery("..." + $X, ...)'
+    - pattern: '$EM.createQuery("..." + $X + "...", ...)'
+    - pattern: '$EM.createNativeQuery("..." + $X, ...)'
+    - pattern: '$EM.createNativeQuery("..." + $X + "...", ...)'
+    - pattern: '$J.queryForObject("..." + $X, ...)'
+    - pattern: '$J.queryForObject("..." + $X + "...", ...)'
+    - pattern: '$J.query("..." + $X, ...)'
+    - pattern: '$J.query("..." + $X + "...", ...)'
+
+- id: core-command-injection
+  languages: [python]
+  severity: ERROR
+  message: Shell command built from variables. Use subprocess.run([...]) with a list and shell=False.
+  metadata:
+    owasp: ["A05:2025 - Injection", "A03:2021 - Injection"]
+    cwe: ["CWE-78: Improper Neutralization of Special Elements used in an OS Command ('OS Command Injection')"]
+    category: security
+  pattern-either:
+    - pattern: 'os.system(f"...")'
+    - pattern: 'os.system("..." + $X)'
+    - pattern: 'subprocess.$F(f"...", ..., shell=True, ...)'
+    - pattern: 'subprocess.$F($X + $Y, ..., shell=True, ...)'
+
+- id: core-command-injection-js
+  languages: [javascript, typescript]
+  severity: ERROR
+  message: Shell command built from variables. Use execFile/spawn with an argument array.
+  metadata:
+    owasp: ["A05:2025 - Injection", "A03:2021 - Injection"]
+    cwe: ["CWE-78: Improper Neutralization of Special Elements used in an OS Command ('OS Command Injection')"]
+    category: security
+  pattern-either:
+    - pattern: 'exec(`...${$X}...`, ...)'
+    - pattern: '$CP.exec(`...${$X}...`, ...)'
+    - pattern: '$CP.execSync(`...${$X}...`, ...)'
+    - pattern: '$CP.exec("..." + $X, ...)'
+    - pattern: '$CP.execSync("..." + $X, ...)'
+
+- id: core-eval-python
+  languages: [python]
+  severity: WARNING
+  message: eval/exec of dynamic data. Replace with a parser (json.loads, ast.literal_eval) or a lookup table.
+  metadata:
+    owasp: ["A05:2025 - Injection", "A03:2021 - Injection"]
+    cwe: ["CWE-95: Improper Neutralization of Directives in Dynamically Evaluated Code ('Eval Injection')"]
+    category: security
+  patterns:
+    - pattern-either:
+      - pattern: 'eval($X)'
+      - pattern: 'exec($X)'
+    - pattern-not: 'eval("...")'
+    - pattern-not: 'exec("...")'
+
+- id: core-eval-js
+  languages: [javascript, typescript]
+  severity: WARNING
+  message: eval / new Function of dynamic data. Replace with JSON.parse or a lookup table.
+  metadata:
+    owasp: ["A05:2025 - Injection", "A03:2021 - Injection"]
+    cwe: ["CWE-95: Improper Neutralization of Directives in Dynamically Evaluated Code ('Eval Injection')"]
+    category: security
+  patterns:
+    - pattern-either:
+      - pattern: 'eval($X)'
+      - pattern: 'new Function(..., $X)'
+    - pattern-not: 'eval("...")'
+
+- id: core-ssrf-user-url-python
+  languages: [python]
+  severity: WARNING
+  message: >-
+    Server-side request to a URL from the request (SSRF). From ECS this can reach the task metadata
+    endpoint (169.254.170.2) and internal services. Allow-list hosts and block private ranges.
+  metadata:
+    owasp: ["A01:2025 - Broken Access Control", "A10:2021 - Server-Side Request Forgery (SSRF)"]
+    owasp-api: "API7:2023 - Server Side Request Forgery"
+    cwe: ["CWE-918: Server-Side Request Forgery (SSRF)"]
+    category: security
+  mode: taint
+  pattern-sources:
+    - pattern-either:
+      - pattern: request.args
+      - pattern: request.json
+      - pattern: request.form
+      - pattern: request.get_json(...)
+      - pattern: '$BODY.url'
+      - pattern: '$BODY.callback_url'
+      - pattern: '$BODY.webhook_url'
+  pattern-sinks:
+    - pattern-either:
+      - pattern: 'requests.$M($URL, ...)'
+      - pattern: 'httpx.$M($URL, ...)'
+      - pattern: 'urllib.request.urlopen($URL, ...)'
+      - pattern: '$CLIENT.get($URL, ...)'
+
+- id: core-ssrf-user-url-js
+  languages: [javascript, typescript]
+  severity: WARNING
+  message: >-
+    Server-side request to a URL from the request (SSRF). Allow-list hosts and block private/link-local ranges.
+  metadata:
+    owasp: ["A01:2025 - Broken Access Control", "A10:2021 - Server-Side Request Forgery (SSRF)"]
+    owasp-api: "API7:2023 - Server Side Request Forgery"
+    cwe: ["CWE-918: Server-Side Request Forgery (SSRF)"]
+    category: security
+  mode: taint
+  pattern-sources:
+    - pattern-either:
+      - pattern: '$REQ.query'
+      - pattern: '$REQ.body'
+      - pattern: '$REQ.params'
+  pattern-sinks:
+    - pattern-either:
+      - pattern: 'fetch($URL, ...)'
+      - pattern: 'axios.get($URL, ...)'
+      - pattern: 'axios.post($URL, ...)'
+      - pattern: 'axios($URL, ...)'
+      - pattern: 'got($URL, ...)'
+      - pattern: 'http.get($URL, ...)'
+      - pattern: 'https.get($URL, ...)'
+
+- id: core-tls-verification-disabled-python
+  languages: [python]
+  severity: ERROR
+  message: TLS certificate checking is turned off. Traffic (tokens, PII) can be intercepted. Remove it.
+  metadata:
+    owasp: ["A04:2025 - Cryptographic Failures", "A02:2021 - Cryptographic Failures"]
+    cwe: ["CWE-295: Improper Certificate Validation"]
+    category: security
+  pattern-either:
+    - pattern: 'requests.$M(..., verify=False, ...)'
+    - pattern: 'httpx.$M(..., verify=False, ...)'
+    - pattern: 'ssl._create_unverified_context(...)'
+    - pattern: '$S.verify = False'
+
+- id: core-tls-verification-disabled-js
+  languages: [javascript, typescript]
+  severity: ERROR
+  message: TLS certificate checking is turned off. Traffic (tokens, PII) can be intercepted. Remove it.
+  metadata:
+    owasp: ["A04:2025 - Cryptographic Failures", "A02:2021 - Cryptographic Failures"]
+    cwe: ["CWE-295: Improper Certificate Validation"]
+    category: security
+  pattern-either:
+    - pattern: '{..., rejectUnauthorized: false, ...}'
+    - pattern: 'process.env.NODE_TLS_REJECT_UNAUTHORIZED = "0"'
+    - pattern: "process.env.NODE_TLS_REJECT_UNAUTHORIZED = '0'"
+
+- id: core-weak-hash
+  languages: [python]
+  severity: WARNING
+  message: >-
+    MD5/SHA-1 is broken. For passwords use Argon2id/bcrypt; for pseudonymising Thai national IDs use
+    HMAC-SHA256 with a key in KMS/Secrets Manager (a plain hash of a 13-digit ID is reversible by brute force).
+  metadata:
+    owasp: ["A04:2025 - Cryptographic Failures", "A02:2021 - Cryptographic Failures"]
+    cwe: ["CWE-328: Use of Weak Hash"]
+    category: security
+  pattern-either:
+    - pattern: 'hashlib.md5(...)'
+    - pattern: 'hashlib.sha1(...)'
+    - pattern: 'hashlib.new("md5", ...)'
+    - pattern: 'hashlib.new("sha1", ...)'
+
+- id: core-weak-hash-js
+  languages: [javascript, typescript]
+  severity: WARNING
+  message: MD5/SHA-1 is broken. Use Argon2id/bcrypt for passwords and HMAC-SHA256 (key in KMS) to pseudonymise Thai national IDs.
+  metadata:
+    owasp: ["A04:2025 - Cryptographic Failures", "A02:2021 - Cryptographic Failures"]
+    cwe: ["CWE-328: Use of Weak Hash"]
+    category: security
+  patterns:
+    - pattern: 'crypto.createHash($ALG)'
+    - metavariable-regex:
+        metavariable: $ALG
+        regex: '(?i)^[''"](md5|sha1|md4)[''"]$'
+
+- id: core-weak-hash-java
+  languages: [java]
+  severity: WARNING
+  message: MD5/SHA-1 is broken. Use SHA-256+ (HMAC for identifiers) or Argon2/bcrypt for passwords.
+  metadata:
+    owasp: ["A04:2025 - Cryptographic Failures", "A02:2021 - Cryptographic Failures"]
+    cwe: ["CWE-328: Use of Weak Hash"]
+    category: security
+  pattern-either:
+    - pattern: 'MessageDigest.getInstance("MD5")'
+    - pattern: 'MessageDigest.getInstance("SHA-1")'
+    - pattern: 'MessageDigest.getInstance("SHA1")'
+
+- id: core-insecure-random-for-secrets
+  languages: [javascript, typescript, python]
+  severity: WARNING
+  message: >-
+    Non-cryptographic random used for '$V' (token/OTP/id). Use crypto.randomBytes / crypto.randomUUID
+    (Node) or secrets.token_urlsafe (Python).
+  metadata:
+    owasp: ["A04:2025 - Cryptographic Failures", "A02:2021 - Cryptographic Failures"]
+    cwe: ["CWE-338: Use of Cryptographically Weak Pseudo-Random Number Generator (PRNG)"]
+    category: security
+  patterns:
+    - pattern-either:
+      - pattern: '$V = <... Math.random() ...>'
+      - pattern: '$V = <... random.random() ...>'
+      - pattern: '$V = <... random.randint(...) ...>'
+      - pattern: '$V = <... random.choice(...) ...>'
+    - metavariable-regex:
+        metavariable: $V
+        regex: '(?i).*(token|otp|secret|nonce|state|password|code|key|share).*'
+
+- id: core-unsafe-deserialization-python
+  languages: [python]
+  severity: ERROR
+  message: Unsafe deserialisation can run attacker code. Use json, or yaml.safe_load.
+  metadata:
+    owasp: ["A08:2025 - Software or Data Integrity Failures", "A08:2021 - Software and Data Integrity Failures"]
+    cwe: ["CWE-502: Deserialization of Untrusted Data"]
+    category: security
+  pattern-either:
+    - pattern: 'pickle.loads(...)'
+    - pattern: 'pickle.load(...)'
+    - pattern: 'yaml.load($X)'
+    - pattern: 'yaml.load($X, Loader=yaml.Loader)'
+    - pattern: 'yaml.load($X, Loader=yaml.UnsafeLoader)'
+    - pattern: 'jsonpickle.decode(...)'
+    - pattern: 'dill.loads(...)'
+
+- id: core-unsafe-deserialization-java
+  languages: [java]
+  severity: ERROR
+  message: Java native deserialisation of untrusted data can run attacker code. Use JSON with a fixed schema.
+  metadata:
+    owasp: ["A08:2025 - Software or Data Integrity Failures", "A08:2021 - Software and Data Integrity Failures"]
+    cwe: ["CWE-502: Deserialization of Untrusted Data"]
+    category: security
+  pattern-either:
+    - pattern: 'new ObjectInputStream(...).readObject()'
+    - pattern: '($T $O).readObject()'
+    - pattern: '$M.enableDefaultTyping()'
+
+- id: core-debug-enabled
+  languages: [python]
+  severity: WARNING
+  message: Debug mode on. It exposes an interactive debugger / stack traces. Drive it from an env var that is off in prod.
+  metadata:
+    owasp: ["A02:2025 - Security Misconfiguration", "A05:2021 - Security Misconfiguration"]
+    cwe: ["CWE-489: Active Debug Code"]
+    category: security
+  pattern-either:
+    - pattern: '$APP.run(..., debug=True, ...)'
+    - pattern: 'DEBUG = True'
+
+- id: core-xss-innerhtml
+  languages: [javascript, typescript]
+  severity: WARNING
+  message: Setting innerHTML from a variable. Use textContent, or sanitise with DOMPurify.
+  metadata:
+    owasp: ["A05:2025 - Injection", "A03:2021 - Injection"]
+    cwe: ["CWE-79: Improper Neutralization of Input During Web Page Generation ('Cross-site Scripting')"]
+    category: security
+  patterns:
+    - pattern-either:
+      - pattern: '$EL.innerHTML = $X'
+      - pattern: '$EL.outerHTML = $X'
+      - pattern: 'document.write($X)'
+    - pattern-not: '$EL.innerHTML = "..."'
+    - pattern-not: '$EL.innerHTML = DOMPurify.sanitize(...)'
+
+- id: core-path-traversal-python
+  languages: [python]
+  severity: WARNING
+  message: >-
+    File path built from request data (path traversal). P5 evidence files: look up by id and use the stored
+    key; never join user-supplied names into a filesystem/EFS path.
+  metadata:
+    owasp: ["A01:2025 - Broken Access Control", "A01:2021 - Broken Access Control"]
+    cwe: ["CWE-22: Improper Limitation of a Pathname to a Restricted Directory ('Path Traversal')"]
+    category: security
+  mode: taint
+  pattern-sources:
+    - pattern-either:
+      - pattern: request.args
+      - pattern: request.form
+      - pattern: request.json
+      - pattern: '$F.filename'
+  pattern-sinks:
+    - pattern-either:
+      - pattern: 'open($P, ...)'
+      - pattern: 'os.path.join(..., $P, ...)'
+      - pattern: 'send_file($P, ...)'
+      - pattern: 'FileResponse($P, ...)'
+
+- id: core-path-traversal-js
+  languages: [javascript, typescript]
+  severity: WARNING
+  message: File path built from request data (path traversal). Resolve and check it stays under the base dir, or look up by id.
+  metadata:
+    owasp: ["A01:2025 - Broken Access Control", "A01:2021 - Broken Access Control"]
+    cwe: ["CWE-22: Improper Limitation of a Pathname to a Restricted Directory ('Path Traversal')"]
+    category: security
+  mode: taint
+  pattern-sources:
+    - pattern-either:
+      - pattern: '$REQ.query'
+      - pattern: '$REQ.params'
+      - pattern: '$REQ.body'
+  pattern-sinks:
+    - pattern-either:
+      - pattern: 'fs.$F($P, ...)'
+      - pattern: 'path.join(..., $P, ...)'
+      - pattern: '$RES.sendFile($P, ...)'
+      - pattern: '$RES.download($P, ...)'
+
+- id: core-hardcoded-credential-assignment
+  languages: [python, javascript, typescript]
+  severity: WARNING
+  message: Credential '$K' is hard-coded. Load it from AWS Secrets Manager / SSM Parameter Store at runtime.
+  metadata:
+    owasp: ["A07:2025 - Authentication Failures", "A07:2021 - Identification and Authentication Failures"]
+    cwe: ["CWE-798: Use of Hard-coded Credentials"]
+    category: security
+  patterns:
+    - pattern-either:
+      - pattern: '$K = "$V"'
+      - pattern: '{..., $K: "$V", ...}'
+    - metavariable-regex:
+        metavariable: $K
+        regex: '(?i)^["'']?\w*(password|passwd|secret|client_?secret|api_?key|private_?key|access_?key)["'']?$'
+    - metavariable-regex:
+        metavariable: $V
+        regex: '^.{6,}$'
+    - metavariable-regex:
+        metavariable: $V
+        regex: '(?i)^(?!(changeme|example|dummy|test|xxx|<|\$\{|\{\{)).*'

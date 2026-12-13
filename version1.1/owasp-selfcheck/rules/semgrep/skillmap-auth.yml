@@ -1,0 +1,182 @@
+# SkillMap custom rules: authentication and tokens (OWASP A07:2025, API2:2023)
+# Context: P1 signs users in through Keycloak, which brokers ThaiID (OIDC). Every service must verify the
+# Keycloak access token: RS256 signature (realm JWKS), issuer (https://<keycloak>/realms/<realm>),
+# audience or azp (a SkillMap client) and expiry. The Cognito rule stays for any service on the AWS option.
+rules:
+- id: skillmap-jwt-decode-without-verify-js
+  languages: [javascript, typescript]
+  severity: ERROR
+  message: >-
+    jwt.decode() does not check the signature. Anyone can forge a Keycloak token by editing it.
+    Use jwt.verify() / jose jwtVerify() with the realm JWKS, issuer and audience, or the Keycloak adapter.
+  metadata:
+    owasp: ["A07:2025 - Authentication Failures", "A07:2021 - Identification and Authentication Failures"]
+    owasp-api: "API2:2023 - Broken Authentication"
+    cwe: ["CWE-347: Improper Verification of Cryptographic Signature"]
+    category: security
+  patterns:
+    - pattern-either:
+      - pattern: '$JWT.decode($TOKEN, ...)'
+      - pattern: 'jwtDecode($TOKEN, ...)'
+    - metavariable-regex:
+        metavariable: $JWT
+        regex: '^(jwt|jsonwebtoken|jose|JWT)$'
+    - pattern-not-inside: |
+        $JWT.verify(...);
+        ...
+
+- id: skillmap-jwt-verify-missing-aud-iss-js
+  languages: [javascript, typescript]
+  severity: WARNING
+  message: >-
+    jwt.verify() is called without both 'issuer' and 'audience'. A valid token issued by another realm
+    or for another Keycloak client would be accepted. Pass issuer (https://<keycloak>/realms/<realm>),
+    audience (add an audience mapper to the client) and algorithms ['RS256'].
+  metadata:
+    owasp: ["A07:2025 - Authentication Failures", "A07:2021 - Identification and Authentication Failures"]
+    owasp-api: "API2:2023 - Broken Authentication"
+    cwe: ["CWE-287: Improper Authentication"]
+    category: security
+  patterns:
+    - pattern-either:
+      - pattern: 'jwt.verify($T, $K)'
+      - pattern: 'jwt.verify($T, $K, $CB)'
+      - pattern: 'jwt.verify($T, $K, {...})'
+      - pattern: 'jwt.verify($T, $K, {...}, $CB)'
+    - pattern-not: "jwt.verify($T, $K, {..., issuer: $I, ..., audience: $A, ...}, ...)"
+    - pattern-not: "jwt.verify($T, $K, {..., audience: $A, ..., issuer: $I, ...}, ...)"
+
+- id: skillmap-jwt-algorithm-none-or-hs
+  languages: [javascript, typescript]
+  severity: ERROR
+  message: >-
+    Token verification allows the 'none' or an HMAC (HS*) algorithm. Keycloak realm keys are RS256 by default; allowing
+    HS256 lets an attacker sign tokens with the public key. Use algorithms: ['RS256'] only.
+  metadata:
+    owasp: ["A07:2025 - Authentication Failures", "A07:2021 - Identification and Authentication Failures"]
+    cwe: ["CWE-327: Use of a Broken or Risky Cryptographic Algorithm"]
+    category: security
+  patterns:
+    - pattern: '{..., algorithms: [..., $ALG, ...], ...}'
+    - metavariable-regex:
+        metavariable: $ALG
+        regex: '^[''"](none|HS256|HS384|HS512)[''"]$'
+
+- id: skillmap-cognito-verifier-clientid-null
+  languages: [javascript, typescript]
+  severity: ERROR
+  message: >-
+    CognitoJwtVerifier is created with clientId: null, which turns off the audience check. Tokens minted
+    for any app client in the user pool will be accepted. Set the SkillMap app client id(s).
+  metadata:
+    owasp: ["A07:2025 - Authentication Failures", "A07:2021 - Identification and Authentication Failures"]
+    owasp-api: "API2:2023 - Broken Authentication"
+    cwe: ["CWE-287: Improper Authentication"]
+    category: security
+  pattern: 'CognitoJwtVerifier.create({..., clientId: null, ...})'
+
+- id: skillmap-jwt-decode-without-verify-python
+  languages: [python]
+  severity: ERROR
+  message: >-
+    JWT is decoded with signature or audience checks turned off. Verify the Keycloak token with the realm
+    JWKS key, algorithms=["RS256"], audience=<client id> and issuer=https://<keycloak>/realms/<realm>.
+  metadata:
+    owasp: ["A07:2025 - Authentication Failures", "A07:2021 - Identification and Authentication Failures"]
+    owasp-api: "API2:2023 - Broken Authentication"
+    cwe: ["CWE-347: Improper Verification of Cryptographic Signature"]
+    category: security
+  pattern-either:
+    - pattern: 'jwt.decode(..., options={..., "verify_signature": False, ...}, ...)'
+    - pattern: 'jwt.decode(..., options={..., "verify_aud": False, ...}, ...)'
+    - pattern: 'jwt.decode(..., options={..., "verify_exp": False, ...}, ...)'
+    - pattern: 'jwt.decode(..., verify=False, ...)'
+    - pattern: 'jwt.get_unverified_claims(...)'
+    - pattern: 'jose.jwt.get_unverified_claims(...)'
+
+- id: skillmap-jwt-decode-missing-audience-python
+  languages: [python]
+  severity: WARNING
+  message: >-
+    jwt.decode() without audience=. Keycloak access tokens carry aud only when the client has an audience
+    mapper: add one and pass audience=<client id>, or check claims['azp'] yourself.
+  metadata:
+    owasp: ["A07:2025 - Authentication Failures", "A07:2021 - Identification and Authentication Failures"]
+    cwe: ["CWE-287: Improper Authentication"]
+    confidence: LOW
+    category: security
+  patterns:
+    - pattern: 'jwt.decode($T, $K, ...)'
+    - pattern-not: 'jwt.decode($T, $K, ..., audience=$A, ...)'
+    - pattern-not: 'jwt.decode(..., options={..., "verify_signature": False, ...}, ...)'
+    - pattern-not-inside: |
+        $C = jwt.decode(...)
+        ...
+        if <... $C["azp"] ...>:
+          ...
+
+- id: skillmap-oauth-implicit-flow
+  languages: [generic]
+  severity: WARNING
+  message: >-
+    OAuth implicit flow (response_type=token) puts tokens in the URL and browser history. Use the
+    authorization code flow with PKCE (S256) for the Keycloak / ThaiID sign-in.
+  metadata:
+    owasp: ["A07:2025 - Authentication Failures", "A07:2021 - Identification and Authentication Failures"]
+    cwe: ["CWE-598: Use of GET Request Method With Sensitive Query Strings"]
+    category: security
+  paths:
+    include: ["*.js", "*.jsx", "*.ts", "*.tsx", "*.vue", "*.py", "*.java", "*.kt", "*.go", "*.html", "*.json", "*.yml", "*.yaml", "*.tf"]
+  pattern-regex: 'response_type["'']?\s*[:=,]\s*["'']?token\b'
+
+- id: skillmap-oauth-pkce-plain
+  languages: [generic]
+  severity: WARNING
+  message: >-
+    PKCE with code_challenge_method=plain gives no protection if the authorization request leaks. Use S256.
+  metadata:
+    owasp: ["A07:2025 - Authentication Failures", "A07:2021 - Identification and Authentication Failures"]
+    cwe: ["CWE-287: Improper Authentication"]
+    category: security
+  paths:
+    include: ["*.js", "*.jsx", "*.ts", "*.tsx", "*.vue", "*.py", "*.java", "*.kt", "*.go"]
+  pattern-regex: 'code_challenge_method["'']?\s*[:=,]\s*["'']?plain'
+
+- id: skillmap-token-in-web-storage
+  languages: [javascript, typescript]
+  severity: WARNING
+  message: >-
+    A token is stored in $STORE. Any XSS on the SkillMap front end can read it and take over the learner's
+    session. Keep tokens in memory or in a Secure, HttpOnly, SameSite cookie set by a backend-for-frontend.
+  metadata:
+    owasp: ["A07:2025 - Authentication Failures", "A07:2021 - Identification and Authentication Failures"]
+    cwe: ["CWE-922: Insecure Storage of Sensitive Information"]
+    category: security
+  patterns:
+    - pattern-either:
+      - pattern: '$STORE.setItem($KEY, $VAL)'
+      - pattern: '$STORE[$KEY] = $VAL'
+    - metavariable-regex:
+        metavariable: $STORE
+        regex: '^(localStorage|sessionStorage|window\.localStorage|window\.sessionStorage)$'
+    - metavariable-regex:
+        metavariable: $KEY
+        regex: '(?i).*(token|jwt|id_token|access|refresh|session|auth).*'
+
+- id: skillmap-cookie-missing-flags
+  languages: [javascript, typescript]
+  severity: WARNING
+  message: >-
+    Session/auth cookie set without httpOnly, secure and sameSite. Set all three for any cookie that
+    carries a SkillMap session or token.
+  metadata:
+    owasp: ["A07:2025 - Authentication Failures", "A05:2021 - Security Misconfiguration"]
+    cwe: ["CWE-1004: Sensitive Cookie Without 'HttpOnly' Flag", "CWE-614: Sensitive Cookie in HTTPS Session Without 'Secure' Attribute"]
+    category: security
+  patterns:
+    - pattern: '$RES.cookie($NAME, $V, ...)'
+    - metavariable-regex:
+        metavariable: $NAME
+        regex: '(?i).*(token|jwt|session|sid|auth).*'
+    - pattern-not: '$RES.cookie($NAME, $V, {..., httpOnly: true, ..., secure: true, ...})'
+    - pattern-not: '$RES.cookie($NAME, $V, {..., secure: true, ..., httpOnly: true, ...})'
